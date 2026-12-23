@@ -52,6 +52,18 @@ export interface MonthlyReportMatrixData {
   options?: MonthlyReportOptions;
 }
 
+export type MonthlyReportSortBy =
+  | "roll_number"
+  | "name"
+  | "ta"
+  | "ta_percentage"
+  | "pca"
+  | "tca"
+  | "tca_percentage"
+  | "status";
+
+export type MonthlyReportSortOrder = "asc" | "desc";
+
 export interface MonthlyReportOptions {
   schoolName?: string;
   academicYear?: string;
@@ -66,6 +78,95 @@ export interface MonthlyReportOptions {
   includePca?: boolean;
   includeTca?: boolean;
   includeTcaPercent?: boolean;
+  sortBy?: MonthlyReportSortBy;
+  sortOrder?: MonthlyReportSortOrder;
+}
+
+function compareRollNumbers(a: string, b: string): number {
+  const trimmedA = (a || "").trim();
+  const trimmedB = (b || "").trim();
+  if (!trimmedA && !trimmedB) return 0;
+  if (!trimmedA) return 1;
+  if (!trimmedB) return -1;
+  return trimmedA.localeCompare(trimmedB, undefined, {
+    numeric: true,
+    sensitivity: "base",
+  });
+}
+
+function getComparableStudentName(studentName: string): string {
+  return (studentName || "").replace(/\s*\(Inactive\)\s*$/i, "").trim();
+}
+
+/**
+ * Returns a new sorted copy of monthly report rows with sequential serial numbers (sl: 1..N).
+ * Empty roll numbers remain at the bottom when sorting by roll number.
+ */
+export function sortMonthlyReportRows(
+  rows: MonthlyReportMatrixRow[],
+  sortBy: MonthlyReportSortBy = "roll_number",
+  sortOrder: MonthlyReportSortOrder = "asc"
+): MonthlyReportMatrixRow[] {
+  const direction = sortOrder === "desc" ? -1 : 1;
+
+  const sorted = [...rows].sort((a, b) => {
+    const nameA = getComparableStudentName(a.studentName);
+    const nameB = getComparableStudentName(b.studentName);
+    const nameCmp = nameA.localeCompare(nameB, undefined, { sensitivity: "base" });
+    const rollCmp = compareRollNumbers(a.rollNumber, b.rollNumber);
+
+    let primaryCmp = 0;
+
+    switch (sortBy) {
+      case "roll_number": {
+        const hasA = (a.rollNumber || "").trim().length > 0;
+        const hasB = (b.rollNumber || "").trim().length > 0;
+        if (hasA !== hasB) {
+          return hasA ? -1 : 1;
+        }
+        primaryCmp = rollCmp;
+        if (primaryCmp !== 0) return primaryCmp * direction;
+        return nameCmp;
+      }
+      case "name":
+        primaryCmp = nameCmp;
+        if (primaryCmp !== 0) return primaryCmp * direction;
+        return rollCmp;
+      case "ta":
+        primaryCmp = a.ta - b.ta;
+        break;
+      case "ta_percentage":
+        primaryCmp = a.taPercentage - b.taPercentage;
+        break;
+      case "pca":
+        primaryCmp = a.pca - b.pca;
+        break;
+      case "tca":
+        primaryCmp = a.tca - b.tca;
+        break;
+      case "tca_percentage":
+        primaryCmp = a.tcaPercentage - b.tcaPercentage;
+        break;
+      case "status":
+        primaryCmp = (a.isActive ? 0 : 1) - (b.isActive ? 0 : 1);
+        break;
+      default:
+        primaryCmp = rollCmp;
+        break;
+    }
+
+    if (primaryCmp !== 0) {
+      return primaryCmp * direction;
+    }
+
+    if (rollCmp !== 0) return rollCmp;
+    return nameCmp;
+  });
+
+  return sorted.map((row, index) => ({
+    ...row,
+    sl: index + 1,
+  }));
 }
 
 /**
@@ -487,6 +588,10 @@ export async function generateMonthlyReportData(
   const totalStudentsCount = filteredStudents.length;
   const avgPca = totalStudentsCount > 0 ? Math.round((grandTotalPca / totalStudentsCount) * 10) / 10 : 0;
 
+  const sortBy = options.sortBy || "roll_number";
+  const sortOrder = options.sortOrder || "asc";
+  const sortedRows = sortMonthlyReportRows(rows, sortBy, sortOrder);
+
   return {
     schoolName: options.schoolName || "Classroom Attendance Management System",
     academicYear,
@@ -501,7 +606,7 @@ export async function generateMonthlyReportData(
     totalInstructionalDays: totalWorkingDays,
     avgPca,
     totalPca: grandTotalPca,
-    rows,
+    rows: sortedRows,
     dayTotals: {
       present: dayPresentTotals,
       absent: dayAbsentTotals,
@@ -515,7 +620,11 @@ export async function generateMonthlyReportData(
     holidayDays,
     sundayDays,
     saturdayDays,
-    options,
+    options: {
+      ...options,
+      sortBy,
+      sortOrder,
+    },
   };
 }
 

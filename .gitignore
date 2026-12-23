@@ -2,3 +2,10 @@ node_modules/
 .env
 .env.*
 !.env.example
+
+# Flutter build & tool caches
+.dart_tool/
+flutter/.dart_tool/
+flutter/.packages
+flutter/.pub-cache/
+flutter/build/

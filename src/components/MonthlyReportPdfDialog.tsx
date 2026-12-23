@@ -26,16 +26,44 @@ import {
   Calculate,
   Settings,
   ViewColumn,
+  SortByAlpha,
 } from "@mui/icons-material";
 import { Student, ClassItem, StudentStatusFilter } from "../types";
 import {
   generateMonthlyReportData,
   downloadMonthlyReportJson,
+  sortMonthlyReportRows,
   MonthlyReportMatrixData,
+  MonthlyReportSortBy,
+  MonthlyReportSortOrder,
 } from "../utils/monthlyReportEngine";
 import { generateMonthlyAttendancePdf } from "../utils/monthlyAttendancePdf";
 import { useAuth } from "../contexts/AuthContext";
 import { studentsApi } from "../api/students";
+
+const SORT_BY_LABELS: Record<MonthlyReportSortBy, string> = {
+  roll_number: "Roll Number (Adm No)",
+  name: "Alphabetical (Student Name)",
+  ta: "Total Attendance (TA)",
+  ta_percentage: "TA Percentage (% TA)",
+  pca: "Prev Cum. Attendance (PCA)",
+  tca: "Total Cum. Attendance (TCA)",
+  tca_percentage: "TCA Percentage (% TCA)",
+  status: "Status (Active / Inactive)",
+};
+
+function getSortOrderLabel(sortBy: MonthlyReportSortBy, order: MonthlyReportSortOrder): string {
+  if (sortBy === "name") {
+    return order === "asc" ? "Ascending (A to Z)" : "Descending (Z to A)";
+  }
+  if (sortBy === "roll_number") {
+    return order === "asc" ? "Ascending (1 to 9 / A to Z)" : "Descending (9 to 1 / Z to A)";
+  }
+  if (sortBy === "status") {
+    return order === "asc" ? "Active First (Ascending)" : "Inactive First (Descending)";
+  }
+  return order === "asc" ? "Ascending (Low to High)" : "Descending (High to Low)";
+}
 
 interface MonthlyReportPdfDialogProps {
   open: boolean;
@@ -125,6 +153,10 @@ export const MonthlyReportPdfDialog: React.FC<MonthlyReportPdfDialogProps> = ({
   const [includePca, setIncludePca] = useState(initialIncludePca ?? true);
   const [includeTca, setIncludeTca] = useState(initialIncludeTca ?? true);
   const [includeTcaPercent, setIncludeTcaPercent] = useState(initialIncludeTcaPercent ?? true);
+
+  // Student row sorting options (applied locally without refetching Firestore)
+  const [sortBy, setSortBy] = useState<MonthlyReportSortBy>("roll_number");
+  const [sortOrder, setSortOrder] = useState<MonthlyReportSortOrder>("asc");
 
   // Data & Execution State
   const [computedData, setComputedData] = useState<MonthlyReportMatrixData | null>(null);
@@ -228,6 +260,8 @@ export const MonthlyReportPdfDialog: React.FC<MonthlyReportPdfDialogProps> = ({
           includePca,
           includeTca,
           includeTcaPercent,
+          sortBy,
+          sortOrder,
         }
       );
 
@@ -253,6 +287,16 @@ export const MonthlyReportPdfDialog: React.FC<MonthlyReportPdfDialogProps> = ({
     await computeDataAsync();
   };
 
+  const applySortToReport = (data: MonthlyReportMatrixData): MonthlyReportMatrixData => ({
+    ...data,
+    rows: sortMonthlyReportRows(data.rows, sortBy, sortOrder),
+    options: {
+      ...data.options,
+      sortBy,
+      sortOrder,
+    },
+  });
+
   // Actions
   const handleDownloadPdf = async () => {
     setGeneratingPdf(true);
@@ -264,7 +308,7 @@ export const MonthlyReportPdfDialog: React.FC<MonthlyReportPdfDialogProps> = ({
       }
       if (!data) return;
 
-      generateMonthlyAttendancePdf(data);
+      generateMonthlyAttendancePdf(applySortToReport(data));
       if (onShowToast) {
         onShowToast("Monthly PDF report downloaded successfully!", "success");
       }
@@ -286,7 +330,7 @@ export const MonthlyReportPdfDialog: React.FC<MonthlyReportPdfDialogProps> = ({
       }
       if (!data) return;
 
-      downloadMonthlyReportJson(data);
+      downloadMonthlyReportJson(applySortToReport(data));
       if (onShowToast) {
         onShowToast("MonthlyReport.json downloaded successfully!", "success");
       }
@@ -660,7 +704,63 @@ export const MonthlyReportPdfDialog: React.FC<MonthlyReportPdfDialogProps> = ({
           </Box>
         </Paper>
 
-        {/* 5. Live Aggregated Summary Preview */}
+        {/* 5. Student Sorting Options */}
+        <Paper
+          variant="outlined"
+          sx={{
+            p: 2,
+            borderRadius: 2,
+            bgcolor: (theme) =>
+              theme.palette.mode === "dark"
+                ? "rgba(255, 255, 255, 0.04)"
+                : "grey.50",
+            border: "1px solid",
+            borderColor: "divider",
+          }}
+        >
+          <Typography
+            variant="subtitle2"
+            sx={{ fontWeight: "bold", mb: 1.5, display: "flex", alignItems: "center", gap: 1 }}
+          >
+            <SortByAlpha fontSize="small" color="primary" /> Sort Students in Export
+          </Typography>
+          <Grid container spacing={2}>
+            <Grid size={{ xs: 12, sm: 7 }}>
+              <TextField
+                select
+                fullWidth
+                size="small"
+                label="Sort By"
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as MonthlyReportSortBy)}
+              >
+                <MenuItem value="roll_number">Roll Number (Adm No)</MenuItem>
+                <MenuItem value="name">Alphabetical (Student Name)</MenuItem>
+                <MenuItem value="ta">Total Attendance (TA)</MenuItem>
+                <MenuItem value="ta_percentage">TA Percentage (% TA)</MenuItem>
+                <MenuItem value="pca">Prev Cum. Attendance (PCA)</MenuItem>
+                <MenuItem value="tca">Total Cum. Attendance (TCA)</MenuItem>
+                <MenuItem value="tca_percentage">TCA Percentage (% TCA)</MenuItem>
+                <MenuItem value="status">Status (Active / Inactive)</MenuItem>
+              </TextField>
+            </Grid>
+            <Grid size={{ xs: 12, sm: 5 }}>
+              <TextField
+                select
+                fullWidth
+                size="small"
+                label="Sort Order"
+                value={sortOrder}
+                onChange={(e) => setSortOrder(e.target.value as MonthlyReportSortOrder)}
+              >
+                <MenuItem value="asc">{getSortOrderLabel(sortBy, "asc")}</MenuItem>
+                <MenuItem value="desc">{getSortOrderLabel(sortBy, "desc")}</MenuItem>
+              </TextField>
+            </Grid>
+          </Grid>
+        </Paper>
+
+        {/* 6. Live Aggregated Summary Preview */}
         {loading ? (
           <Box sx={{ display: "flex", alignItems: "center", justifyContent: "center", py: 3, gap: 1.5 }}>
             <CircularProgress size={24} />
@@ -721,6 +821,13 @@ export const MonthlyReportPdfDialog: React.FC<MonthlyReportPdfDialogProps> = ({
                 </Typography>
               </Grid>
             </Grid>
+            <Typography
+              variant="caption"
+              color="text.secondary"
+              sx={{ display: "block", mt: 1.25 }}
+            >
+              Export Order: <strong>{SORT_BY_LABELS[sortBy]}</strong> — {getSortOrderLabel(sortBy, sortOrder)}
+            </Typography>
           </Paper>
         ) : (
           <Box
